@@ -1,0 +1,48 @@
+{
+  "name": "esign/craft-formie-realsuite",
+  "description": "Realsuite integration that extends Formie.",
+  "type": "craft-plugin",
+  "license": "mit",
+  "support": {
+    "email": "support.web@dynamate.be",
+    "issues": "https://github.com/esign/craft-formie-realsuite/issues?state=open",
+    "source": "https://github.com/esign/craft-formie-realsuite",
+    "docs": "https://github.com/esign/craft-formie-realsuite",
+    "rss": "https://github.com/esign/craft-formie-realsuite/releases.atom"
+  },
+  "require": {
+    "php": ">=8.2",
+    "craftcms/cms": "^5.0.0",
+    "verbb/formie": "^3.0"
+  },
+  "require-dev": {
+    "craftcms/ecs": "dev-main",
+    "craftcms/phpstan": "dev-main"
+  },
+  "autoload": {
+    "psr-4": {
+      "esign\\formierealsuite\\": "src/"
+    }
+  },
+  "extra": {
+    "handle": "formie-realsuite",
+    "name": "Formie Realsuite Integration",
+    "developer": "dieter vanhove",
+    "documentationUrl": "https://github.com/esign/craft-formie-realsuite"
+  },
+  "scripts": {
+    "check-cs": "ecs check --ansi",
+    "fix-cs": "ecs check --ansi --fix",
+    "phpstan": "phpstan --memory-limit=1G"
+  },
+  "config": {
+    "sort-packages": true,
+    "platform": {
+      "php": "8.2"
+    },
+    "allow-plugins": {
+      "yiisoft/yii2-composer": true,
+      "craftcms/plugin-installer": true
+    }
+  }
+}
