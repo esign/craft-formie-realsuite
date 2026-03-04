@@ -5,7 +5,7 @@
 
 <p align="center"><img width="130" src="https://raw.githubusercontent.com/esign/craft-formie-realsuite/master/src/icon.svg"></p>
 
-A [Realsuite](https://realsuite.be) integration that extends the [Formie](https://verbb.io/craft-plugins/formie/features) plugin for Craft CMS. Pushes Formie form submissions to the [Realsuite SiteSync API](https://sitesync.realsuite.be) as leads.
+A [Realsuite](https://realsuite.be) integration that extends the [Formie](https://verbb.io/craft-plugins/formie/features) plugin for Craft CMS. Pushes Formie form submissions to the [Realsuite SiteSync API](https://sitesync.realsuite.be/swagger/index.html#/) as leads.
 
 ## Requirements
 
@@ -92,7 +92,7 @@ Event::on(
 
 ## API Documentation
 
-For more information about the Realsuite SiteSync API, refer to the [Realsuite SiteSync API documentation](https://sitesync.realsuite.be).
+For more information about the Realsuite SiteSync API, refer to the [Realsuite SiteSync API documentation](https://sitesync.realsuite.be/swagger/index.html#/).
 
 ## License
 
