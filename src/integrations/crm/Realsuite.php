@@ -219,6 +219,16 @@ class Realsuite extends Crm
         return array_filter($values, static fn($value) => $value !== null && $value !== '' && $value !== []);
     }
 
+    /**
+     * A single text field can hold several values, e.g. "9000, 9030" for the zipcodes.
+     */
+    private static function _splitValues(?array $values): array
+    {
+        $values = explode(',', implode(',', $values ?? []));
+
+        return array_values(array_filter(array_map('trim', $values), static fn(string $value) => $value !== ''));
+    }
+
     private function _getBaseContactFields(array $booleanOptions): array
     {
         return [
@@ -804,15 +814,15 @@ class Realsuite extends Crm
         $searchProfile = self::_withoutEmptyValues([
             'profileName' => ArrayHelper::remove($values, 'spProfileName'),
             'category' => ArrayHelper::remove($values, 'spCategory'),
-            'sorts' => ArrayHelper::remove($values, 'spSorts'),
-            'genres' => ArrayHelper::remove($values, 'spGenres'),
-            'characterisations' => ArrayHelper::remove($values, 'spCharacterisations'),
+            'sorts' => self::_splitValues(ArrayHelper::remove($values, 'spSorts')),
+            'genres' => self::_splitValues(ArrayHelper::remove($values, 'spGenres')),
+            'characterisations' => self::_splitValues(ArrayHelper::remove($values, 'spCharacterisations')),
             'transactionType' => ArrayHelper::remove($values, 'spTransactionType'),
             'priceFrom' => ArrayHelper::remove($values, 'spPriceFrom'),
             'priceTo' => ArrayHelper::remove($values, 'spPriceTo'),
             'country' => ArrayHelper::remove($values, 'spCountry'),
             'city' => ArrayHelper::remove($values, 'spCity'),
-            'zipcodes' => ArrayHelper::remove($values, 'spZipcodes'),
+            'zipcodes' => self::_splitValues(ArrayHelper::remove($values, 'spZipcodes')),
             'residentialFields' => $residentialFields ?: null,
             'professionalFields' => $professionalFields ?: null,
         ]);
