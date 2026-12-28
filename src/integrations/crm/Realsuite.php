@@ -4,22 +4,18 @@ namespace esign\formierealsuite\integrations\crm;
 
 use Craft;
 use craft\helpers\App;
+use esign\formierealsuite\base\FormieIntegration;
 use GuzzleHttp\Client;
 use Throwable;
 
 use verbb\formie\attributes\FormIntegrationSetting;
 use verbb\formie\attributes\Sensitive;
-use verbb\formie\base\Crm;
-use verbb\formie\base\FormInterface;
 use verbb\formie\base\Integration;
 use verbb\formie\elements\Submission;
 use verbb\formie\helpers\ArrayHelper;
-use verbb\formie\helpers\SchemaHelper;
-use verbb\formie\models\IntegrationConfig;
 use verbb\formie\models\IntegrationField;
-use verbb\formie\models\IntegrationResult;
 
-class Realsuite extends Crm
+class Realsuite extends FormieIntegration
 {
     // Static Methods
     // =========================================================================
@@ -84,11 +80,6 @@ class Realsuite extends Crm
         return Craft::$app->getView()->renderTemplate('formie-realsuite/integrations/crm/realsuite/_plugin-settings', $variables);
     }
 
-    public function fetchConfig(): IntegrationConfig
-    {
-        return new IntegrationConfig($this->_getLeadFields());
-    }
-
     public function fetchConnection(): bool
     {
         try {
@@ -115,14 +106,17 @@ class Realsuite extends Crm
         ]);
     }
 
-    protected function executePayload(Submission $submission): IntegrationResult
+    protected function getLeadLabels(): array
     {
-        $this->beginPayloadDelivery($submission);
+        return array_map(static fn(array $leadType) => $leadType['label'], self::LEAD_TYPES);
+    }
 
+    protected function deliverLeads(Submission $submission): bool
+    {
         try {
             // The fields are fixed, so values are always converted to the types the API expects, also
             // when no one has refreshed the integration's settings in the control panel yet
-            $leadFields = $this->_getLeadFields();
+            $leadFields = $this->getLeadFields();
 
             foreach (self::LEAD_TYPES as $leadType => ['endpoint' => $endpoint]) {
                 if (!$this->{'mapTo' . ucfirst($leadType)}) {
@@ -135,16 +129,16 @@ class Realsuite extends Crm
                     : self::_withoutEmptyValues($values);
 
                 if ($this->deliverPayload($submission, $endpoint, $payload) === false) {
-                    return $this->resultForPayload(true);
+                    return true;
                 }
             }
         } catch (Throwable $e) {
             Integration::apiError($this, $e);
 
-            return $this->resultForPayload(false);
+            return false;
         }
 
-        return $this->resultForPayload(true);
+        return true;
     }
 
     protected function defineRules(): array
@@ -153,53 +147,21 @@ class Realsuite extends Crm
 
         $rules[] = [['apiKey'], 'required'];
 
-        foreach ($this->_getLeadFields() as $leadType => $fields) {
+        foreach ($this->getLeadFields() as $leadType => $fields) {
             $rules[] = [
                 [$leadType . 'FieldMapping'],
                 'validateFieldMapping',
                 'params' => $fields,
                 'when' => fn($model) => $model->enabled && $model->{'mapTo' . ucfirst($leadType)},
                 'on' => [Integration::SCENARIO_FORM],
-                'skipOnEmpty' => false,
+                'skipOnEmpty' => static::SKIP_EMPTY_MAPPINGS,
             ];
         }
 
         return $rules;
     }
 
-    protected function defineFormSettingsSchema(FormInterface $form): array
-    {
-        $schema = parent::defineFormSettingsSchema($form);
-
-        foreach (self::LEAD_TYPES as $leadType => ['label' => $label]) {
-            $toggle = 'mapTo' . ucfirst($leadType);
-
-            $schema[] = SchemaHelper::lightswitchField([
-                'name' => $toggle,
-                'label' => Craft::t('formie', 'Map to {name}', ['name' => $label]),
-                'instructions' => Craft::t('formie', 'Whether to map form data to {name} {label}.', [
-                    'name' => static::displayName(),
-                    'label' => $label,
-                ]),
-            ]);
-            $schema[] = $this->createFieldMappingField([
-                'name' => $leadType . 'FieldMapping',
-                'if' => $toggle,
-                'dataLabel' => $label,
-                'dataKey' => $leadType,
-            ]);
-        }
-
-        return $schema;
-    }
-
-    // Private Methods
-    // =========================================================================
-
-    /**
-     * @return array<string, IntegrationField[]>
-     */
-    private function _getLeadFields(): array
+    protected function getLeadFields(): array
     {
         $booleanOptions = [
             ['label' => Craft::t('formie', 'Yes'), 'value' => true],
@@ -213,6 +175,9 @@ class Realsuite extends Crm
             'leadSearchProfile' => $this->_getLeadSearchProfileFields($booleanOptions),
         ];
     }
+
+    // Private Methods
+    // =========================================================================
 
     private static function _withoutEmptyValues(array $values): array
     {

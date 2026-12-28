@@ -5,3 +5,8 @@ parameters:
     level: 4
     paths:
         - src
+    bootstrapFiles:
+        - src/base/FormieIntegration.php
+    excludePaths:
+        # Composer installs Formie 4 for development, so Formie 3's methods are unknown
+        - src/base/Formie3Integration.php
