@@ -12,7 +12,7 @@ A [Realsuite](https://realsuite.be) integration that extends the [Formie](https:
 This plugin requires:
 - Craft CMS 5.0.0 or later
 - PHP 8.2 or later
-- Formie 3.0 or later
+- Formie 4.0 or later (use version 1.x of this plugin for Formie 3)
 - A Realsuite account with a SiteSync API key
 
 ## Installation

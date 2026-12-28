@@ -7,12 +7,17 @@ use craft\helpers\App;
 use GuzzleHttp\Client;
 use Throwable;
 
+use verbb\formie\attributes\FormIntegrationSetting;
+use verbb\formie\attributes\Sensitive;
 use verbb\formie\base\Crm;
+use verbb\formie\base\FormInterface;
 use verbb\formie\base\Integration;
 use verbb\formie\elements\Submission;
 use verbb\formie\helpers\ArrayHelper;
+use verbb\formie\helpers\SchemaHelper;
+use verbb\formie\models\IntegrationConfig;
 use verbb\formie\models\IntegrationField;
-use verbb\formie\models\IntegrationFormSettings;
+use verbb\formie\models\IntegrationResult;
 
 class Realsuite extends Crm
 {
@@ -29,18 +34,34 @@ class Realsuite extends Crm
 
     public const BASE_URL = 'https://sitesync.realsuite.be/';
 
+    private const LEAD_TYPES = [
+        'leadDetail' => ['label' => 'Lead Detail', 'endpoint' => 'leads/detail'],
+        'leadEstimate' => ['label' => 'Lead Estimate', 'endpoint' => 'leads/estimate'],
+        'leadInfo' => ['label' => 'Lead Info', 'endpoint' => 'leads/info'],
+        'leadSearchProfile' => ['label' => 'Lead Search Profile', 'endpoint' => 'leads/search-profile'],
+    ];
+
+    #[Sensitive]
     public ?string $apiKey = null;
 
+    #[FormIntegrationSetting]
     public bool $mapToLeadDetail = false;
+    #[FormIntegrationSetting]
     public ?array $leadDetailFieldMapping = null;
 
+    #[FormIntegrationSetting]
     public bool $mapToLeadEstimate = false;
+    #[FormIntegrationSetting]
     public ?array $leadEstimateFieldMapping = null;
 
+    #[FormIntegrationSetting]
     public bool $mapToLeadInfo = false;
+    #[FormIntegrationSetting]
     public ?array $leadInfoFieldMapping = null;
 
+    #[FormIntegrationSetting]
     public bool $mapToLeadSearchProfile = false;
+    #[FormIntegrationSetting]
     public ?array $leadSearchProfileFieldMapping = null;
 
     // Public Methods
@@ -63,94 +84,9 @@ class Realsuite extends Crm
         return Craft::$app->getView()->renderTemplate('formie-realsuite/integrations/crm/realsuite/_plugin-settings', $variables);
     }
 
-    public function getFormSettingsHtml($form): string
+    public function fetchConfig(): IntegrationConfig
     {
-        $variables = $this->getFormSettingsHtmlVariables($form);
-
-        return Craft::$app->getView()->renderTemplate('formie-realsuite/integrations/crm/realsuite/_form-settings', $variables);
-    }
-
-    public function fetchFormSettings(): IntegrationFormSettings
-    {
-        $settings = [];
-
-        $booleanOptions = [
-            ['label' => Craft::t('formie', 'Yes'), 'value' => true],
-            ['label' => Craft::t('formie', 'No'), 'value' => false],
-        ];
-
-        if ($this->mapToLeadDetail) {
-            $settings['leadDetail'] = $this->_getLeadDetailFields($booleanOptions);
-        }
-
-        if ($this->mapToLeadEstimate) {
-            $settings['leadEstimate'] = $this->_getLeadEstimateFields($booleanOptions);
-        }
-
-        if ($this->mapToLeadInfo) {
-            $settings['leadInfo'] = $this->_getLeadInfoFields($booleanOptions);
-        }
-
-        if ($this->mapToLeadSearchProfile) {
-            $settings['leadSearchProfile'] = $this->_getLeadSearchProfileFields($booleanOptions);
-        }
-
-        return new IntegrationFormSettings($settings);
-    }
-
-    public function sendPayload(Submission $submission): bool
-    {
-        try {
-            if ($this->mapToLeadDetail) {
-                $values = $this->getFieldMappingValues($submission, $this->leadDetailFieldMapping, 'leadDetail');
-                $payload = array_filter($values, fn($v) => $v !== null && $v !== '');
-
-                $response = $this->deliverPayload($submission, 'leads/detail', $payload);
-
-                if ($response === false) {
-                    return true;
-                }
-            }
-
-            if ($this->mapToLeadEstimate) {
-                $values = $this->getFieldMappingValues($submission, $this->leadEstimateFieldMapping, 'leadEstimate');
-                $payload = array_filter($values, fn($v) => $v !== null && $v !== '');
-
-                $response = $this->deliverPayload($submission, 'leads/estimate', $payload);
-
-                if ($response === false) {
-                    return true;
-                }
-            }
-
-            if ($this->mapToLeadInfo) {
-                $values = $this->getFieldMappingValues($submission, $this->leadInfoFieldMapping, 'leadInfo');
-                $payload = array_filter($values, fn($v) => $v !== null && $v !== '');
-
-                $response = $this->deliverPayload($submission, 'leads/info', $payload);
-
-                if ($response === false) {
-                    return true;
-                }
-            }
-
-            if ($this->mapToLeadSearchProfile) {
-                $values = $this->getFieldMappingValues($submission, $this->leadSearchProfileFieldMapping, 'leadSearchProfile');
-                $payload = $this->_prepLeadSearchProfilePayload($values);
-
-                $response = $this->deliverPayload($submission, 'leads/search-profile', $payload);
-
-                if ($response === false) {
-                    return true;
-                }
-            }
-        } catch (Throwable $e) {
-            Integration::apiError($this, $e);
-
-            return false;
-        }
-
-        return true;
+        return new IntegrationConfig($this->_getLeadFields());
     }
 
     public function fetchConnection(): bool
@@ -179,50 +115,109 @@ class Realsuite extends Crm
         ]);
     }
 
+    protected function executePayload(Submission $submission): IntegrationResult
+    {
+        $this->beginPayloadDelivery($submission);
+
+        try {
+            // The fields are fixed, so values are always converted to the types the API expects, also
+            // when no one has refreshed the integration's settings in the control panel yet
+            $leadFields = $this->_getLeadFields();
+
+            foreach (self::LEAD_TYPES as $leadType => ['endpoint' => $endpoint]) {
+                if (!$this->{'mapTo' . ucfirst($leadType)}) {
+                    continue;
+                }
+
+                $values = $this->getFieldMappingValues($submission, $this->{$leadType . 'FieldMapping'}, $leadFields[$leadType]);
+                $payload = $leadType === 'leadSearchProfile'
+                    ? $this->_prepLeadSearchProfilePayload($values)
+                    : self::_withoutEmptyValues($values);
+
+                if ($this->deliverPayload($submission, $endpoint, $payload) === false) {
+                    return $this->resultForPayload(true);
+                }
+            }
+        } catch (Throwable $e) {
+            Integration::apiError($this, $e);
+
+            return $this->resultForPayload(false);
+        }
+
+        return $this->resultForPayload(true);
+    }
+
     protected function defineRules(): array
     {
         $rules = parent::defineRules();
 
         $rules[] = [['apiKey'], 'required'];
 
-        $leadDetail = $this->getFormSettingValue('leadDetail');
-        $leadEstimate = $this->getFormSettingValue('leadEstimate');
-        $leadInfo = $this->getFormSettingValue('leadInfo');
-        $leadSearchProfile = $this->getFormSettingValue('leadSearchProfile');
-
-        $rules[] = [
-            ['leadDetailFieldMapping'], 'validateFieldMapping', 'params' => $leadDetail,
-            'when' => function($model) {
-                return $model->enabled && $model->mapToLeadDetail;
-            }, 'on' => [Integration::SCENARIO_FORM],
-        ];
-
-        $rules[] = [
-            ['leadEstimateFieldMapping'], 'validateFieldMapping', 'params' => $leadEstimate,
-            'when' => function($model) {
-                return $model->enabled && $model->mapToLeadEstimate;
-            }, 'on' => [Integration::SCENARIO_FORM],
-        ];
-
-        $rules[] = [
-            ['leadInfoFieldMapping'], 'validateFieldMapping', 'params' => $leadInfo,
-            'when' => function($model) {
-                return $model->enabled && $model->mapToLeadInfo;
-            }, 'on' => [Integration::SCENARIO_FORM],
-        ];
-
-        $rules[] = [
-            ['leadSearchProfileFieldMapping'], 'validateFieldMapping', 'params' => $leadSearchProfile,
-            'when' => function($model) {
-                return $model->enabled && $model->mapToLeadSearchProfile;
-            }, 'on' => [Integration::SCENARIO_FORM],
-        ];
+        foreach ($this->_getLeadFields() as $leadType => $fields) {
+            $rules[] = [
+                [$leadType . 'FieldMapping'],
+                'validateFieldMapping',
+                'params' => $fields,
+                'when' => fn($model) => $model->enabled && $model->{'mapTo' . ucfirst($leadType)},
+                'on' => [Integration::SCENARIO_FORM],
+                'skipOnEmpty' => false,
+            ];
+        }
 
         return $rules;
     }
 
+    protected function defineFormSettingsSchema(FormInterface $form): array
+    {
+        $schema = parent::defineFormSettingsSchema($form);
+
+        foreach (self::LEAD_TYPES as $leadType => ['label' => $label]) {
+            $toggle = 'mapTo' . ucfirst($leadType);
+
+            $schema[] = SchemaHelper::lightswitchField([
+                'name' => $toggle,
+                'label' => Craft::t('formie', 'Map to {name}', ['name' => $label]),
+                'instructions' => Craft::t('formie', 'Whether to map form data to {name} {label}.', [
+                    'name' => static::displayName(),
+                    'label' => $label,
+                ]),
+            ]);
+            $schema[] = $this->createFieldMappingField([
+                'name' => $leadType . 'FieldMapping',
+                'if' => $toggle,
+                'dataLabel' => $label,
+                'dataKey' => $leadType,
+            ]);
+        }
+
+        return $schema;
+    }
+
     // Private Methods
     // =========================================================================
+
+    /**
+     * @return array<string, IntegrationField[]>
+     */
+    private function _getLeadFields(): array
+    {
+        $booleanOptions = [
+            ['label' => Craft::t('formie', 'Yes'), 'value' => true],
+            ['label' => Craft::t('formie', 'No'), 'value' => false],
+        ];
+
+        return [
+            'leadDetail' => $this->_getLeadDetailFields($booleanOptions),
+            'leadEstimate' => $this->_getLeadEstimateFields($booleanOptions),
+            'leadInfo' => $this->_getLeadInfoFields($booleanOptions),
+            'leadSearchProfile' => $this->_getLeadSearchProfileFields($booleanOptions),
+        ];
+    }
+
+    private static function _withoutEmptyValues(array $values): array
+    {
+        return array_filter($values, static fn($value) => $value !== null && $value !== '' && $value !== []);
+    }
 
     private function _getBaseContactFields(array $booleanOptions): array
     {
@@ -753,7 +748,7 @@ class Realsuite extends Crm
 
     private function _prepLeadSearchProfilePayload(array $values): array
     {
-        $residentialFields = array_filter([
+        $residentialFields = self::_withoutEmptyValues([
             'numberOfBedrooms' => ArrayHelper::remove($values, 'rfNumberOfBedrooms'),
             'numberOfBathrooms' => ArrayHelper::remove($values, 'rfNumberOfBathrooms'),
             'landAreaFrom' => ArrayHelper::remove($values, 'rfLandAreaFrom'),
@@ -779,9 +774,9 @@ class Realsuite extends Crm
             'energyClassLabel' => ArrayHelper::remove($values, 'rfEnergyClassLabel'),
             'energyClassValueFrom' => ArrayHelper::remove($values, 'rfEnergyClassValueFrom'),
             'energyClassValueTo' => ArrayHelper::remove($values, 'rfEnergyClassValueTo'),
-        ], fn($v) => $v !== null && $v !== '');
+        ]);
 
-        $professionalFields = array_filter([
+        $professionalFields = self::_withoutEmptyValues([
             'officeFrom' => ArrayHelper::remove($values, 'pfOfficeFrom'),
             'officeTo' => ArrayHelper::remove($values, 'pfOfficeTo'),
             'storageFrom' => ArrayHelper::remove($values, 'pfStorageFrom'),
@@ -804,9 +799,9 @@ class Realsuite extends Crm
             'seatingCapacityInsideTo' => ArrayHelper::remove($values, 'pfSeatingCapacityInsideTo'),
             'seatingCapacityOutsideFrom' => ArrayHelper::remove($values, 'pfSeatingCapacityOutsideFrom'),
             'seatingCapacityOutsideTo' => ArrayHelper::remove($values, 'pfSeatingCapacityOutsideTo'),
-        ], fn($v) => $v !== null && $v !== '');
+        ]);
 
-        $searchProfile = array_filter([
+        $searchProfile = self::_withoutEmptyValues([
             'profileName' => ArrayHelper::remove($values, 'spProfileName'),
             'category' => ArrayHelper::remove($values, 'spCategory'),
             'sorts' => ArrayHelper::remove($values, 'spSorts'),
@@ -820,9 +815,9 @@ class Realsuite extends Crm
             'zipcodes' => ArrayHelper::remove($values, 'spZipcodes'),
             'residentialFields' => $residentialFields ?: null,
             'professionalFields' => $professionalFields ?: null,
-        ], fn($v) => $v !== null && $v !== '');
+        ]);
 
-        $payload = array_filter($values, fn($v) => $v !== null && $v !== '');
+        $payload = self::_withoutEmptyValues($values);
 
         if ($searchProfile) {
             $payload['searchProfile'] = $searchProfile;

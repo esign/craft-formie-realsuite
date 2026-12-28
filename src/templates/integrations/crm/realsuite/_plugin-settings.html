@@ -1,3 +1,5 @@
+{% extends 'formie/_layouts/integrations/plugin-settings' %}
+
 {% import '_includes/forms' as forms %}
 {% import 'verbb-base/_macros' as macros %}
 
@@ -11,19 +13,15 @@
 1. Click on the **Refresh** button in the right-hand sidebar.
 {% endset %}
 
+{% block content %}
+
 <div class="fui-settings-block">
     {{ instructions | t('formie', { name: integration.displayName() }) | md }}
 </div>
 
-{% if not craft.app.config.general.allowAdminChanges %}
-    <span class="warning with-icon">
-        {{ 'Integration settings can only be editable on an environment with `allowAdminChanges` enabled.' | t('formie') | md(inlineOnly=true) }}
-    </span>
-{% endif %}
-
-{{ forms.autosuggestField({
+{{ macros.proxyField(fieldVariables, 'autosuggestField', {
     label: 'API Key' | t('formie'),
-    instructions: 'Enter your Realsuite SiteSync API Key here.' | t('formie'),
+    instructions: 'Enter your {name} {label} here.' | t('formie'),
     name: 'apiKey',
     required: true,
     suggestEnvVars: true,
@@ -31,3 +29,5 @@
     warning: macros.configWarning('apiKey', 'formie'),
     errors: integration.getErrors('apiKey'),
 }) }}
+
+{% endblock %}
